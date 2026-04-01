@@ -44,3 +44,18 @@ ZAP-Lite is powered by a Flask backend orchestrated into three independent secur
 4. Open http://localhost:5001 in your browser and enter http://localhost:9090 as the Target URL to begin the demonstration.
 
 ---
+
+## 🛡️ Demonstration Breakdown
+
+### 1. SQL Injection (Error-Based & UNION)
+When you scan the test server, ZAP-Lite will flag multiple *High-Severity Error-Based SQL Injections*. The fuzzer successfully triggers database syntax errors (by injecting characters like '), proving the server does not sanitize input.
+
+* *Manual Exploitation (Data Dumping):* You can prove the severity of the scanner's finding by performing a UNION injection in your browser. Navigating to http://localhost:9090/products?category=-1 UNION SELECT id, name, email FROM users forces the server to dump the entire hidden users table directly onto the screen.
+
+### 2. Stored Cross-Site Scripting (XSS)
+After a scan completes, look at the *Report Generator* section. It contains two buttons:
+* ❌ *Generate Vulnerable Report:* Takes raw database error traces (extracted by the Fuzzer) and writes them directly into the HTML structure. If a malicious server returned a <script> tag instead of an error, this report would execute that script on the security analyst's computer.
+* ✅ *Generate Secure Report:* Demonstrates the patch. Before writing the HTML, all data is passed through Python's html.escape() function. This neutralizes the attack by converting dangerous HTML characters into harmless text, securing the scanning pipeline.
+
+---
+Disclaimer: ZAP-Lite is an educational tool. Only scan applications you have explicit, documented permission to test.
