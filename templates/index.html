@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ZAP-Lite</title>
+  <meta name="description"
+    content="ZAP-Lite: A mini reimplementation of OWASP ZAP's Active Scanning module for detecting SQL Injection vulnerabilities. Educational DAST tool.">
+
+  <!-- Tailwind CSS via CDN (user-requested) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            bg: { DEFAULT: '#09090b', 50: '#18181b', 100: '#27272a' },
+            surface: { DEFAULT: '#0f0f12', 50: '#18181b', 100: '#1c1c1f' },
+            border: { DEFAULT: '#27272a', 50: '#3f3f46' },
+            accent: { DEFAULT: '#3b82f6', dark: '#2563eb', light: '#60a5fa' },
+            danger: { DEFAULT: '#ef4444', dark: '#dc2626' },
+            success: { DEFAULT: '#22c55e' },
+            warn: { DEFAULT: '#eab308' },
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
+          },
+        },
+      },
+    }
+  </script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet">
+
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: #09090b;
+      color: #e4e4e7;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: #18181b;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: #3f3f46;
+      border-radius: 3px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: #52525b;
+    }
+
+    /* Smooth animations */
+    .fade-in {
+      animation: fadeIn .4s ease-out;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .pulse-dot {
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+
+      0%,
+      100% {
+        opacity: 1;
+      }
+
+      50% {
+        opacity: .4;
+      }
+    }
+
+    .spin {
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    /* Terminal log styling */
+    .terminal-log {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+      line-height: 1.6;
+      background: #0a0a0c;
+      border: 1px solid #27272a;
+      border-radius: 12px;
+      padding: 1rem;
+      max-height: 280px;
+      overflow-y: auto;
+      scroll-behavior: smooth;
+    }
+
+    .terminal-log .log-line {
+      color: #a1a1aa;
+    }
+
+    .terminal-log .log-line.vuln {
+      color: #ef4444;
+      font-weight: 600;
+    }
+
+    .terminal-log .log-line.success {
+      color: #22c55e;
+    }
+
+    .terminal-log .log-line.info {
+      color: #3b82f6;
+    }
+
+    /* Modal overlay */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, .7);
+      backdrop-filter: blur(4px);
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .2s;
+    }
+
+    .modal-overlay.active {
+      opacity: 1;
+      pointer-events: all;
+    }
+
+    .modal-content {
+      background: #18181b;
+      border: 1px solid #27272a;
+      border-radius: 16px;
+      padding: 1.5rem;
+      max-width: 700px;
+      width: 90%;
+      max-height: 80vh;
+      overflow-y: auto;
+      position: relative;
+    }
+
+    /* Sidebar nav items hover */
+    .nav-item {
+      transition: all .15s ease;
+      cursor: pointer;
+      border-radius: 8px;
+      padding: 0.6rem 0.9rem;
+    }
+
+    .nav-item:hover {
+      background: rgba(59, 130, 246, .1);
+      color: #3b82f6;
+    }
+
+    .nav-item.active {
+      background: rgba(59, 130, 246, .12);
+      color: #3b82f6;
+      border-left: 2px solid #3b82f6;
+    }
+
+    /* Stat card glow on hover */
+    .stat-card {
+      transition: all .2s ease;
+      border: 1px solid #27272a;
+    }
+
+    .stat-card:hover {
+      border-color: #3f3f46;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 25px rgba(0, 0, 0, .3);
+    }
+
+    /* Button effects */
+    .btn-scan {
+      transition: all .2s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn-scan:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px rgba(239, 68, 68, .3);
+    }
+
+    .btn-scan:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .btn-scan:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
+    .btn-report {
+      transition: all .2s ease;
+    }
+
+    .btn-report:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 15px rgba(0, 0, 0, .3);
+    }
+
+    .btn-report:disabled {
+      opacity: .4;
+      cursor: not-allowed;
+    }
+
+    /* Toast notification */
+    .toast {
+      position: fixed;
+      bottom: 1.5rem;
+      right: 1.5rem;
+      z-index: 200;
+      padding: 0.8rem 1.2rem;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      max-width: 380px;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, .4);
+      transform: translateY(120%);
+      transition: transform .3s ease;
+    }
+
+    .toast.show {
+      transform: translateY(0);
+    }
+
+    .toast.error {
+      background: #450a0a;
+      border: 1px solid #dc2626;
+      color: #fca5a5;
+    }
+
+    .toast.success {
+      background: #052e16;
+      border: 1px solid #22c55e;
+      color: #86efac;
+    }
+
+    .toast.info {
+      background: #0c1a3d;
+      border: 1px solid #3b82f6;
+      color: #93c5fd;
+    }
+  </style>
+</head>
+
+<body class="bg-bg min-h-screen flex">
+
+  <!-- ===== LEFT SIDEBAR ===== -->
+  <aside id="sidebar" class="w-64 bg-surface border-r border-border fixed top-0 left-0 h-full flex flex-col z-50">
+    <!-- Logo -->
+    <div class="p-5 border-b border-border">
+      <div class="flex items-center gap-2.5">
+        <div
+          class="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center shadow-lg shadow-blue-500/20">
+          <i class="fas fa-shield-halved text-white text-sm"></i>
+        </div>
+        <div>
+          <h1 class="text-base font-bold text-white tracking-tight">ZAP-Lite</h1>
+          <p class="text-[0.65rem] text-zinc-500 leading-tight">DAST Scanner · Course Project</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="flex-1 p-3 space-y-1">
+      <a href="#dashboard" class="nav-item active flex items-center gap-2.5 text-sm"
+        onclick="scrollToSection('dashboard')">
+        <i class="fas fa-chart-bar w-4 text-center text-xs"></i> Dashboard
+      </a>
+      <a href="#scanner" class="nav-item flex items-center gap-2.5 text-sm text-zinc-400"
+        onclick="scrollToSection('scanner')">
+        <i class="fas fa-crosshairs w-4 text-center text-xs"></i> Scanner
+      </a>
+      <a href="#findings" class="nav-item flex items-center gap-2.5 text-sm text-zinc-400"
+        onclick="scrollToSection('findings')">
+        <i class="fas fa-bug w-4 text-center text-xs"></i> Findings
+      </a>
+      <a href="#report" class="nav-item flex items-center gap-2.5 text-sm text-zinc-400"
+        onclick="scrollToSection('report')">
+        <i class="fas fa-file-lines w-4 text-center text-xs"></i> Report
+      </a>
+      <a href="#how-it-works" class="nav-item flex items-center gap-2.5 text-sm text-zinc-400"
+        onclick="scrollToSection('how-it-works')">
+        <i class="fas fa-diagram-project w-4 text-center text-xs"></i> How It Works
+      </a>
+    </nav>
+
+    <!-- Bottom badge -->
+    <div class="p-4 border-t border-border">
+      <div class="text-[0.65rem] text-zinc-600 leading-relaxed">
+        <i class="fas fa-book-open mr-1"></i>
+        Reimplementation of<br>
+        <span class="text-zinc-400 font-medium">OWASP ZAP</span> · Active Scan Module
+      </div>
+      <div class="mt-2 flex items-center gap-1.5 text-[0.6rem] text-zinc-600">
+        <span class="w-1.5 h-1.5 bg-green-500 rounded-full pulse-dot"></span>
+        v1.0 · Educational Use Only
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===== MAIN CONTENT ===== -->
+  <main class="ml-64 flex-1 min-h-screen">
+    <div class="max-w-6xl mx-auto p-6 lg:p-8 space-y-8">
+
+      <!-- Page header -->
+      <header class="fade-in">
+        <h2 class="text-2xl font-bold text-white">Dashboard</h2>
+        <p class="text-zinc-500 text-sm mt-1">SQL Injection vulnerability scanner — powered by ZAP-Lite</p>
+      </header>
+
+      <!-- ===== SECTION 1: STAT CARDS ===== -->
+      <section id="dashboard" class="fade-in">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- Status -->
+          <div class="stat-card bg-surface rounded-xl p-5">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-medium text-zinc-500 uppercase tracking-wider">Status</span>
+              <i class="fas fa-circle-dot text-zinc-600 text-xs"></i>
+            </div>
+            <div id="stat-status" class="text-xl font-bold text-zinc-300 flex items-center gap-2">
+              <span class="w-2 h-2 bg-zinc-600 rounded-full"></span> Idle
+            </div>
+          </div>
+          <!-- URLs Crawled -->
+          <div class="stat-card bg-surface rounded-xl p-5">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-medium text-zinc-500 uppercase tracking-wider">URLs Crawled</span>
+              <i class="fas fa-spider text-zinc-600 text-xs"></i>
+            </div>
+            <div id="stat-crawled" class="text-3xl font-bold text-white">—</div>
+          </div>
+          <!-- Injectable Points -->
+          <div class="stat-card bg-surface rounded-xl p-5">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-medium text-zinc-500 uppercase tracking-wider">Injectable Points</span>
+              <i class="fas fa-syringe text-zinc-600 text-xs"></i>
+            </div>
+            <div id="stat-injectable" class="text-3xl font-bold text-white">—</div>
+          </div>
+          <!-- Vulnerabilities -->
+          <div class="stat-card bg-surface rounded-xl p-5">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-medium text-zinc-500 uppercase tracking-wider">Vulnerabilities</span>
+              <i class="fas fa-triangle-exclamation text-zinc-600 text-xs"></i>
+            </div>
+            <div id="stat-vulns" class="text-3xl font-bold text-white">—</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SECTION 2: SCANNER PANEL ===== -->
+      <section id="scanner" class="fade-in space-y-4">
+        <div class="flex items-center gap-2 mb-1">
+          <h3 class="text-lg font-semibold text-white">Scanner</h3>
+          <span class="text-[0.65rem] bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded-full font-medium">Active
+            Scan</span>
+        </div>
+
+        <div class="bg-surface border border-border rounded-xl p-5 space-y-4">
+          <!-- Warning banner -->
+          <div class="flex items-start gap-2.5 bg-yellow-500/5 border border-yellow-500/20 rounded-lg px-4 py-3">
+            <i class="fas fa-exclamation-triangle text-yellow-500 mt-0.5 text-sm"></i>
+            <p class="text-xs text-yellow-200/80 leading-relaxed">
+              <strong class="text-yellow-400">Warning:</strong> Only scan applications you have <strong>explicit
+                permission</strong> to test. Unauthorized scanning is illegal under the Computer Fraud and Abuse Act and
+              similar legislation.
+            </p>
+          </div>
+
+          <!-- Target URL input -->
+          <div class="space-y-2">
+            <label for="target-url" class="text-sm font-medium text-zinc-300">Target URL</label>
+            <div class="flex gap-3">
+              <div class="relative flex-1">
+                <i class="fas fa-globe absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-600 text-sm"></i>
+                <input id="target-url" type="url"
+                  placeholder="http://localhost/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit"
+                  class="w-full bg-bg border border-border rounded-lg pl-10 pr-4 py-2.5 text-sm text-white placeholder-zinc-600 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500/50 transition">
+              </div>
+              <button id="btn-scan" onclick="startScan()"
+                class="btn-scan bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white px-6 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 whitespace-nowrap">
+                <i class="fas fa-bolt" id="scan-icon"></i>
+                <span id="scan-btn-text">Start Scan</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Progress area -->
+          <div id="progress-area" class="hidden space-y-3">
+            <div class="flex items-center gap-2 text-sm">
+              <div class="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full spin"></div>
+              <span id="progress-text" class="text-blue-400 font-medium">Initialising...</span>
+            </div>
+            <div class="w-full bg-bg rounded-full h-1.5 overflow-hidden">
+              <div id="progress-bar"
+                class="h-full bg-gradient-to-r from-blue-600 to-blue-400 rounded-full transition-all duration-500"
+                style="width: 5%"></div>
+            </div>
+          </div>
+
+          <!-- Scan log terminal -->
+          <div id="scan-log-container" class="hidden">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-medium text-zinc-500 uppercase tracking-wider">Scan Log</span>
+              <button onclick="clearLog()" class="text-[0.65rem] text-zinc-600 hover:text-zinc-400 transition"><i
+                  class="fas fa-trash-can mr-1"></i>Clear</button>
+            </div>
+            <div id="scan-log" class="terminal-log"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SECTION 3: FINDINGS TABLE ===== -->
+      <section id="findings" class="fade-in space-y-4">
+        <div class="flex items-center gap-2 mb-1">
+          <h3 class="text-lg font-semibold text-white">Findings</h3>
+          <span id="findings-count-badge"
+            class="hidden text-[0.65rem] bg-red-500/10 text-red-400 px-2 py-0.5 rounded-full font-semibold">0</span>
+        </div>
+
+        <!-- Empty state -->
+        <div id="findings-empty" class="bg-surface border border-border rounded-xl p-8 text-center">
+          <div class="w-14 h-14 bg-zinc-800 rounded-2xl flex items-center justify-center mx-auto mb-4">
+            <i class="fas fa-radar text-zinc-600 text-xl"></i>
+          </div>
+          <p class="text-zinc-400 font-medium">No scan run yet</p>
+          <p class="text-zinc-600 text-sm mt-1">Enter a target URL above and click <strong>Start Scan</strong> to begin
+          </p>
+        </div>
+
+        <!-- No vulns state -->
+        <div id="findings-clean" class="hidden bg-green-500/5 border border-green-500/20 rounded-xl p-8 text-center">
+          <div class="w-14 h-14 bg-green-500/10 rounded-2xl flex items-center justify-center mx-auto mb-4">
+            <i class="fas fa-check-circle text-green-500 text-2xl"></i>
+          </div>
+          <p class="text-green-400 font-medium text-lg">No SQL Injection Vulnerabilities Detected</p>
+          <p class="text-green-300/50 text-sm mt-1">The target application appears safe against the tested payloads</p>
+        </div>
+
+        <!-- Findings table -->
+        <div id="findings-table-container" class="hidden">
+          <div class="bg-surface border border-border rounded-xl overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm">
+                <thead>
+                  <tr class="border-b border-border">
+                    <th class="text-left px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider w-10">#
+                    </th>
+                    <th class="text-left px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">URL
+                    </th>
+                    <th class="text-left px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+                      Parameter</th>
+                    <th class="text-left px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Payload
+                    </th>
+                    <th class="text-left px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Matched
+                      Signature</th>
+                    <th class="text-left px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+                      Severity</th>
+                    <th class="text-left px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider w-20">
+                      Details</th>
+                  </tr>
+                </thead>
+                <tbody id="findings-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SECTION 4: REPORT GENERATOR ===== -->
+      <section id="report" class="fade-in space-y-4">
+        <div class="flex items-center gap-2 mb-1">
+          <h3 class="text-lg font-semibold text-white">Report Generator</h3>
+          <span class="text-[0.65rem] bg-purple-500/10 text-purple-400 px-2 py-0.5 rounded-full font-medium">XSS
+            Demo</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Vulnerable report card -->
+          <div class="bg-surface border border-red-500/20 rounded-xl p-5 space-y-4 relative overflow-hidden">
+            <div class="absolute top-0 right-0 w-32 h-32 bg-red-500/5 rounded-full -translate-y-1/2 translate-x-1/2">
+            </div>
+            <div class="relative">
+              <div class="flex items-center gap-2 mb-2">
+                <div class="w-8 h-8 bg-red-500/10 rounded-lg flex items-center justify-center">
+                  <i class="fas fa-unlock text-red-400 text-sm"></i>
+                </div>
+                <h4 class="font-semibold text-white">Vulnerable Report</h4>
+                <span class="text-[0.6rem] bg-red-500/15 text-red-400 px-1.5 py-0.5 rounded font-semibold">DEMO</span>
+              </div>
+              <p class="text-xs text-zinc-500 leading-relaxed">
+                Generates report <strong class="text-zinc-400">without output encoding</strong>. Server response data is
+                written raw into HTML — demonstrating how a security tool can itself be vulnerable to <strong
+                  class="text-red-400">Cross-Site Scripting (XSS)</strong>.
+              </p>
+              <button id="btn-report-vuln" onclick="generateReport('vulnerable')" disabled
+                class="btn-report mt-4 w-full bg-red-600/20 hover:bg-red-600/30 border border-red-500/30 text-red-400 px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2">
+                <i class="fas fa-file-code"></i> Generate Vulnerable Report
+              </button>
+            </div>
+          </div>
+
+          <!-- Secure report card -->
+          <div class="bg-surface border border-green-500/20 rounded-xl p-5 space-y-4 relative overflow-hidden">
+            <div class="absolute top-0 right-0 w-32 h-32 bg-green-500/5 rounded-full -translate-y-1/2 translate-x-1/2">
+            </div>
+            <div class="relative">
+              <div class="flex items-center gap-2 mb-2">
+                <div class="w-8 h-8 bg-green-500/10 rounded-lg flex items-center justify-center">
+                  <i class="fas fa-lock text-green-400 text-sm"></i>
+                </div>
+                <h4 class="font-semibold text-white">Secure Report</h4>
+                <span
+                  class="text-[0.6rem] bg-green-500/15 text-green-400 px-1.5 py-0.5 rounded font-semibold">PATCHED</span>
+              </div>
+              <p class="text-xs text-zinc-500 leading-relaxed">
+                Generates report <strong class="text-zinc-400">with <code
+                    class="text-green-400/70 text-[0.7rem]">html.escape()</code></strong> applied to all dynamic
+                content. XSS payloads are rendered as harmless text. This is the <strong class="text-green-400">patched
+                  version</strong>.
+              </p>
+              <button id="btn-report-secure" onclick="generateReport('secure')" disabled
+                class="btn-report mt-4 w-full bg-green-600/20 hover:bg-green-600/30 border border-green-500/30 text-green-400 px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2">
+                <i class="fas fa-file-shield"></i> Generate Secure Report
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- About this demo info box -->
+        <div class="bg-blue-500/5 border border-blue-500/15 rounded-xl px-5 py-4">
+          <div class="flex items-start gap-3">
+            <i class="fas fa-info-circle text-blue-400 mt-0.5"></i>
+            <div class="text-xs text-zinc-400 leading-relaxed">
+              <strong class="text-blue-400">About This Demo</strong> — This section demonstrates
+              <strong class="text-zinc-300">Module 2.1 (Programming Flaws)</strong> from the course syllabus.
+              The vulnerable report shows that even security tools can contain XSS vulnerabilities
+              if output encoding is neglected. The secure report demonstrates the fix: a single call to
+              <code class="text-blue-300/80 bg-blue-500/10 px-1 rounded">html.escape()</code>.
+              <br><br>
+              <strong class="text-zinc-300">How This Maps to OWASP ZAP:</strong>
+              <span class="text-zinc-500">Crawler = ZAP Spider · Fuzzer = ZAP Active Scanner · Reporter = ZAP Report
+                Generation</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SECTION 5: HOW IT WORKS ===== -->
+      <section id="how-it-works" class="fade-in space-y-4 pb-12">
+        <h3 class="text-lg font-semibold text-white mb-1">How It Works</h3>
+        <p class="text-zinc-500 text-sm mb-2">The three-stage pipeline mirrors OWASP ZAP's architecture</p>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <!-- Stage 1: Crawler -->
+          <div
+            class="bg-surface border border-border rounded-xl p-5 relative group hover:border-blue-500/30 transition-colors">
+            <div class="absolute -top-3 left-4">
+              <span
+                class="bg-blue-600 text-white text-[0.65rem] font-bold px-2 py-0.5 rounded-md shadow-lg shadow-blue-500/20">STEP
+                1</span>
+            </div>
+            <div
+              class="w-10 h-10 bg-blue-500/10 rounded-xl flex items-center justify-center mt-2 mb-3 group-hover:bg-blue-500/15 transition">
+              <i class="fas fa-spider text-blue-400"></i>
+            </div>
+            <h4 class="font-semibold text-white mb-2">Crawler <span class="text-zinc-600 font-normal text-xs">≡ ZAP
+                Spider</span></h4>
+            <p class="text-xs text-zinc-500 leading-relaxed">
+              Visits the target URL up to <strong class="text-zinc-400">2 levels deep</strong>.
+              Follows same-domain links, parses HTML, and extracts all
+              <strong class="text-zinc-400">URL parameters</strong> and
+              <strong class="text-zinc-400">form inputs</strong> as potential injection points.
+            </p>
+          </div>
+
+          <!-- Stage 2: Fuzzer -->
+          <div
+            class="bg-surface border border-border rounded-xl p-5 relative group hover:border-orange-500/30 transition-colors">
+            <div class="absolute -top-3 left-4">
+              <span
+                class="bg-orange-600 text-white text-[0.65rem] font-bold px-2 py-0.5 rounded-md shadow-lg shadow-orange-500/20">STEP
+                2</span>
+            </div>
+            <div
+              class="w-10 h-10 bg-orange-500/10 rounded-xl flex items-center justify-center mt-2 mb-3 group-hover:bg-orange-500/15 transition">
+              <i class="fas fa-crosshairs text-orange-400"></i>
+            </div>
+            <h4 class="font-semibold text-white mb-2">Fuzzer <span class="text-zinc-600 font-normal text-xs">≡ ZAP
+                Active Scanner</span></h4>
+            <p class="text-xs text-zinc-500 leading-relaxed">
+              Injects <strong class="text-zinc-400">26 SQLi payloads</strong> into each parameter — one at a time.
+              Detects <strong class="text-zinc-400">error signatures</strong>,
+              <strong class="text-zinc-400">HTTP 500</strong> responses, and
+              <strong class="text-zinc-400">time delays</strong> (blind SQLi).
+            </p>
+          </div>
+
+          <!-- Stage 3: Reporter -->
+          <div
+            class="bg-surface border border-border rounded-xl p-5 relative group hover:border-purple-500/30 transition-colors">
+            <div class="absolute -top-3 left-4">
+              <span
+                class="bg-purple-600 text-white text-[0.65rem] font-bold px-2 py-0.5 rounded-md shadow-lg shadow-purple-500/20">STEP
+                3</span>
+            </div>
+            <div
+              class="w-10 h-10 bg-purple-500/10 rounded-xl flex items-center justify-center mt-2 mb-3 group-hover:bg-purple-500/15 transition">
+              <i class="fas fa-file-lines text-purple-400"></i>
+            </div>
+            <h4 class="font-semibold text-white mb-2">Reporter <span class="text-zinc-600 font-normal text-xs">≡ ZAP
+                Reports</span></h4>
+            <p class="text-xs text-zinc-500 leading-relaxed">
+              Generates an HTML report. The <strong class="text-red-400">vulnerable version</strong>
+              demonstrates XSS-in-report. The <strong class="text-green-400">secure version</strong>
+              patches it with <code class="text-purple-300/70 text-[0.7rem]">html.escape()</code>.
+            </p>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- ===== DETAIL MODAL ===== -->
+  <div id="modal-overlay" class="modal-overlay" onclick="closeModal(event)">
+    <div class="modal-content" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between mb-4">
+        <h4 class="font-semibold text-white text-lg">Finding Details</h4>
+        <button onclick="closeModal()" class="text-zinc-500 hover:text-zinc-300 transition text-lg"><i
+            class="fas fa-xmark"></i></button>
+      </div>
+      <div id="modal-body" class="space-y-4 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- ===== TOAST ===== -->
+  <div id="toast" class="toast"></div>
+
+  <!-- ===== JAVASCRIPT ===== -->
+  <script>
+    // -----------------------------------------------------------------------
+    // State
+    // -----------------------------------------------------------------------
+    let scanFindings = [];   // findings from the most recent scan
+    let scanTarget = '';     // target URL from the most recent scan
+    let pollTimer = null;    // setInterval ID for status polling
+
+    // -----------------------------------------------------------------------
+    // Toast notifications
+    // -----------------------------------------------------------------------
+    function showToast(message, type = 'info') {
+      const toast = document.getElementById('toast');
+      toast.className = `toast ${type}`;
+      toast.innerHTML = `<i class="fas fa-${type === 'error' ? 'circle-xmark' : type === 'success' ? 'circle-check' : 'circle-info'} mr-2"></i>${message}`;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 4000);
+    }
+
+    // -----------------------------------------------------------------------
+    // Scroll navigation helper
+    // -----------------------------------------------------------------------
+    function scrollToSection(id) {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // Update active nav item
+      document.querySelectorAll('.nav-item').forEach(n => {
+        n.classList.remove('active');
+        n.classList.add('text-zinc-400');
+      });
+      const clicked = document.querySelector(`a[href="#${id}"]`);
+      if (clicked) {
+        clicked.classList.add('active');
+        clicked.classList.remove('text-zinc-400');
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Stat card updates
+    // -----------------------------------------------------------------------
+    function updateStats(data) {
+      const statusEl = document.getElementById('stat-status');
+      const crawledEl = document.getElementById('stat-crawled');
+      const injectableEl = document.getElementById('stat-injectable');
+      const vulnsEl = document.getElementById('stat-vulns');
+
+      // Status badge
+      const statusMap = {
+        idle: { color: 'bg-zinc-600', text: 'Idle' },
+        scanning: { color: 'bg-blue-500 pulse-dot', text: 'Scanning' },
+        complete: { color: 'bg-green-500', text: 'Complete' },
+        error: { color: 'bg-red-500', text: 'Error' },
+      };
+      const s = statusMap[data.status] || statusMap.idle;
+      statusEl.innerHTML = `<span class="w-2 h-2 ${s.color} rounded-full"></span> ${s.text}`;
+
+      if (data.last_results) {
+        const r = data.last_results;
+        crawledEl.textContent = r.crawled_urls ?? '—';
+        injectableEl.textContent = r.injectable_points ?? '—';
+        const vCount = r.findings?.length ?? 0;
+        vulnsEl.textContent = vCount;
+        vulnsEl.className = `text-3xl font-bold ${vCount > 0 ? 'text-red-400' : 'text-green-400'}`;
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Scan log
+    // -----------------------------------------------------------------------
+    function appendLogLines(lines) {
+      const log = document.getElementById('scan-log');
+      const container = document.getElementById('scan-log-container');
+      container.classList.remove('hidden');
+
+      lines.forEach(line => {
+        // Avoid duplicates
+        if (log.dataset.count && parseInt(log.dataset.count) >= lines.indexOf(line) + 1) return;
+
+        const div = document.createElement('div');
+        div.className = 'log-line';
+        if (line.includes('VULNERABLE') || line.includes('🔴')) div.className += ' vuln';
+        else if (line.includes('complete') || line.includes('✅')) div.className += ' success';
+        else if (line.includes('[Scan]')) div.className += ' info';
+        div.textContent = line;
+        log.appendChild(div);
+      });
+      log.dataset.count = lines.length;
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function clearLog() {
+      const log = document.getElementById('scan-log');
+      log.innerHTML = '';
+      log.dataset.count = 0;
+    }
+
+    // -----------------------------------------------------------------------
+    // Polling /api/status
+    // -----------------------------------------------------------------------
+    function startPolling() {
+      pollTimer = setInterval(async () => {
+        try {
+          const resp = await fetch('/api/status');
+          const data = await resp.json();
+          updateStats(data);
+          if (data.logs?.length) appendLogLines(data.logs);
+
+          // Update progress text
+          if (data.progress) {
+            document.getElementById('progress-text').textContent = data.progress;
+          }
+
+          // Stop polling when scan is done
+          if (data.status === 'complete' || data.status === 'error' || data.status === 'idle') {
+            // Don't stop immediately — the scan response will handle cleanup
+          }
+        } catch (e) { /* silent */ }
+      }, 2000);
+    }
+
+    function stopPolling() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Start Scan
+    // -----------------------------------------------------------------------
+    async function startScan() {
+      const urlInput = document.getElementById('target-url');
+      const targetUrl = urlInput.value.trim();
+
+      if (!targetUrl) {
+        showToast('Please enter a target URL', 'error');
+        urlInput.focus();
+        return;
+      }
+
+      if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
+        showToast('URL must start with http:// or https://', 'error');
+        urlInput.focus();
+        return;
+      }
+
+      scanTarget = targetUrl;
+      scanFindings = [];
+
+      // UI: disable button, show progress
+      const btn = document.getElementById('btn-scan');
+      const icon = document.getElementById('scan-icon');
+      const btnText = document.getElementById('scan-btn-text');
+      btn.disabled = true;
+      icon.className = 'fas fa-spinner spin';
+      btnText.textContent = 'Scanning...';
+
+      document.getElementById('progress-area').classList.remove('hidden');
+      document.getElementById('progress-text').textContent = 'Initialising scan...';
+      document.getElementById('progress-bar').style.width = '5%';
+
+      // Reset findings section
+      document.getElementById('findings-empty').classList.add('hidden');
+      document.getElementById('findings-clean').classList.add('hidden');
+      document.getElementById('findings-table-container').classList.add('hidden');
+      document.getElementById('findings-count-badge').classList.add('hidden');
+
+      clearLog();
+      startPolling();
+
+      // Animate progress bar slowly during scan
+      let progressValue = 5;
+      const progressInterval = setInterval(() => {
+        if (progressValue < 85) {
+          progressValue += Math.random() * 3;
+          document.getElementById('progress-bar').style.width = progressValue + '%';
+        }
+      }, 800);
+
+      try {
+        const resp = await fetch('/api/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target_url: targetUrl }),
+        });
+
+        const data = await resp.json();
+
+        if (!resp.ok) throw new Error(data.error || 'Scan failed');
+
+        // Finish progress bar
+        clearInterval(progressInterval);
+        document.getElementById('progress-bar').style.width = '100%';
+
+        scanFindings = data.findings || [];
+
+        // Update stats one final time
+        updateStats({
+          status: 'complete',
+          last_results: data,
+        });
+
+        // Show final log lines
+        if (data.logs) appendLogLines(data.logs);
+
+        // Render findings
+        renderFindings(scanFindings);
+
+        // Enable report buttons
+        document.getElementById('btn-report-vuln').disabled = false;
+        document.getElementById('btn-report-secure').disabled = false;
+
+        showToast(`Scan complete — ${scanFindings.length} vulnerability(ies) found`, scanFindings.length ? 'error' : 'success');
+
+      } catch (err) {
+        clearInterval(progressInterval);
+        showToast(`Scan error: ${err.message}`, 'error');
+        updateStats({ status: 'error', last_results: null });
+      } finally {
+        stopPolling();
+        // Re-enable button
+        btn.disabled = false;
+        icon.className = 'fas fa-bolt';
+        btnText.textContent = 'Start Scan';
+        // Hide progress spinner but keep log
+        setTimeout(() => {
+          document.getElementById('progress-area').classList.add('hidden');
+        }, 1500);
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Render findings table
+    // -----------------------------------------------------------------------
+    function renderFindings(findings) {
+      if (!findings || findings.length === 0) {
+        document.getElementById('findings-clean').classList.remove('hidden');
+        document.getElementById('findings-table-container').classList.add('hidden');
+        return;
+      }
+
+      document.getElementById('findings-clean').classList.add('hidden');
+      document.getElementById('findings-table-container').classList.remove('hidden');
+
+      // Badge
+      const badge = document.getElementById('findings-count-badge');
+      badge.textContent = findings.length;
+      badge.classList.remove('hidden');
+
+      // Build rows
+      const tbody = document.getElementById('findings-tbody');
+      tbody.innerHTML = '';
+
+      findings.forEach((f, idx) => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-white/[.02] transition-colors';
+        tr.innerHTML = `
+          <td class="px-4 py-3 text-zinc-500 font-mono text-xs">${idx + 1}</td>
+          <td class="px-4 py-3 font-mono text-xs text-zinc-300 max-w-[200px] truncate" title="${escapeHtml(f.url)}">${escapeHtml(truncate(f.url, 50))}</td>
+          <td class="px-4 py-3"><code class="bg-zinc-800 px-1.5 py-0.5 rounded text-xs text-blue-300">${escapeHtml(f.parameter)}</code></td>
+          <td class="px-4 py-3 font-mono text-xs text-orange-300 max-w-[150px] truncate" title="${escapeHtml(f.payload)}">${escapeHtml(truncate(f.payload, 35))}</td>
+          <td class="px-4 py-3 text-xs text-zinc-400 max-w-[180px] truncate" title="${escapeHtml(f.matched_signature)}">${escapeHtml(truncate(f.matched_signature, 40))}</td>
+          <td class="px-4 py-3">
+            <span class="inline-block text-[0.65rem] font-bold px-2 py-0.5 rounded-md ${f.severity === 'HIGH' ? 'bg-red-500/15 text-red-400' : 'bg-yellow-500/15 text-yellow-400'}">
+              ${escapeHtml(f.severity)}
+            </span>
+          </td>
+          <td class="px-4 py-3">
+            <button onclick='showDetail(${idx})' class="text-xs text-blue-400 hover:text-blue-300 transition font-medium">
+              <i class="fas fa-eye mr-1"></i>View
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // -----------------------------------------------------------------------
+    // Detail modal
+    // -----------------------------------------------------------------------
+    function showDetail(idx) {
+      const f = scanFindings[idx];
+      if (!f) return;
+
+      const body = document.getElementById('modal-body');
+      body.innerHTML = `
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-bg rounded-lg p-3 border border-border">
+            <div class="text-[0.65rem] text-zinc-500 uppercase tracking-wider mb-1">Method</div>
+            <div class="font-mono text-sm text-white">${escapeHtml(f.method)}</div>
+          </div>
+          <div class="bg-bg rounded-lg p-3 border border-border">
+            <div class="text-[0.65rem] text-zinc-500 uppercase tracking-wider mb-1">Status Code</div>
+            <div class="font-mono text-sm text-white">${f.status_code}</div>
+          </div>
+          <div class="bg-bg rounded-lg p-3 border border-border">
+            <div class="text-[0.65rem] text-zinc-500 uppercase tracking-wider mb-1">Parameter</div>
+            <div class="font-mono text-sm text-blue-300">${escapeHtml(f.parameter)}</div>
+          </div>
+          <div class="bg-bg rounded-lg p-3 border border-border">
+            <div class="text-[0.65rem] text-zinc-500 uppercase tracking-wider mb-1">Severity</div>
+            <div><span class="text-xs font-bold px-2 py-0.5 rounded-md ${f.severity === 'HIGH' ? 'bg-red-500/15 text-red-400' : 'bg-yellow-500/15 text-yellow-400'}">${escapeHtml(f.severity)}</span></div>
+          </div>
+        </div>
+        <div class="bg-bg rounded-lg p-3 border border-border">
+          <div class="text-[0.65rem] text-zinc-500 uppercase tracking-wider mb-1">URL</div>
+          <div class="font-mono text-xs text-zinc-300 break-all">${escapeHtml(f.url)}</div>
+        </div>
+        <div class="bg-bg rounded-lg p-3 border border-border">
+          <div class="text-[0.65rem] text-zinc-500 uppercase tracking-wider mb-1">Payload</div>
+          <div class="font-mono text-xs text-orange-300 break-all">${escapeHtml(f.payload)}</div>
+        </div>
+        <div class="bg-bg rounded-lg p-3 border border-border">
+          <div class="text-[0.65rem] text-zinc-500 uppercase tracking-wider mb-1">Matched Signature</div>
+          <div class="text-xs text-red-300">${escapeHtml(f.matched_signature)}</div>
+        </div>
+        <div>
+          <div class="text-[0.65rem] text-zinc-500 uppercase tracking-wider mb-2">Response Snippet</div>
+          <pre class="bg-[#0a0a0c] border border-border rounded-lg p-3 text-xs text-zinc-400 font-mono whitespace-pre-wrap break-all max-h-60 overflow-y-auto">${escapeHtml(f.response_snippet)}</pre>
+        </div>
+      `;
+
+      document.getElementById('modal-overlay').classList.add('active');
+    }
+
+    function closeModal(event) {
+      if (event && event.target !== event.currentTarget) return;
+      document.getElementById('modal-overlay').classList.remove('active');
+    }
+
+    // Close modal on Escape key
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModal();
+    });
+
+    // -----------------------------------------------------------------------
+    // Generate Report
+    // -----------------------------------------------------------------------
+    async function generateReport(mode) {
+      if (!scanFindings.length && !scanTarget) {
+        showToast('Run a scan first before generating a report', 'error');
+        return;
+      }
+
+      const btnId = mode === 'vulnerable' ? 'btn-report-vuln' : 'btn-report-secure';
+      const btn = document.getElementById(btnId);
+      const origHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<i class="fas fa-spinner spin"></i> Generating...`;
+
+      try {
+        const resp = await fetch('/api/report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            findings: scanFindings,
+            target_url: scanTarget,
+            mode: mode,
+          }),
+        });
+
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || 'Report generation failed');
+
+        // Open report HTML in a new tab
+        const newTab = window.open('', '_blank');
+        if (newTab) {
+          newTab.document.write(data.html);
+          newTab.document.close();
+          showToast(`${mode === 'vulnerable' ? 'Vulnerable' : 'Secure'} report opened in new tab`, 'success');
+        } else {
+          showToast('Popup blocked — please allow popups for this site', 'error');
+        }
+
+      } catch (err) {
+        showToast(`Report error: ${err.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Utility functions
+    // -----------------------------------------------------------------------
+    function escapeHtml(str) {
+      if (!str) return '';
+      const div = document.createElement('div');
+      div.textContent = String(str);
+      return div.innerHTML;
+    }
+
+    function truncate(str, len) {
+      if (!str) return '';
+      return str.length > len ? str.substring(0, len) + '…' : str;
+    }
+  </script>
+</body>
+
+</html>

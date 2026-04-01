@@ -3,6 +3,8 @@ __pycache__/
 *.py[codz]
 *$py.class
 
+/Users/aryan/Me@KJSCE/Sem VI/NIS/Theory/IA_Owasp ZAP/zap_lite/zap_lite_architecture.svg
+
 # C extensions
 *.so
 
